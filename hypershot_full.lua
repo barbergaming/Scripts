@@ -463,6 +463,68 @@ local flags = {
 	["loaded_addons"] = {},
 	["favorites"] = {},
 }
+-- ==========================================
+-- AUTO SAVE SYSTEM
+-- ==========================================
+local HttpService = cloneref(game:GetService("HttpService"))
+local save_path = "juju.lol reborn/auto_save.json"
+
+local function serialize_flags()
+	local data = {}
+	for k, v in pairs(flags) do
+		local t = typeof(v)
+		if t == "Color3" then
+			data[k] = {__type = "Color3", R = v.R, G = v.G, B = v.B}
+		elseif t == "Vector2" then
+			data[k] = {__type = "Vector2", X = v.X, Y = v.Y}
+		elseif t == "boolean" or t == "number" or t == "string" then
+			data[k] = v
+		elseif type(v) == "table" and not v.key then
+			data[k] = v
+		end
+	end
+	return data
+end
+
+local function deserialize_flags(data)
+	for k, v in pairs(data) do
+		if type(v) == "table" and v.__type == "Color3" then
+			flags[k] = Color3.new(v.R, v.G, v.B)
+		elseif type(v) == "table" and v.__type == "Vector2" then
+			flags[k] = Vector2.new(v.X, v.Y)
+		else
+			flags[k] = v
+		end
+	end
+end
+
+local function save_config()
+	if not writefile then return end
+	local ok, encoded = pcall(function() return HttpService:JSONEncode(serialize_flags()) end)
+	if ok then
+		pcall(writefile, save_path, encoded)
+	end
+end
+
+local function load_config()
+	if not isfile then return end
+	if isfile(save_path) then
+		local ok, decoded = pcall(function() return HttpService:JSONDecode(readfile(save_path)) end)
+		if ok and type(decoded) == "table" then
+			deserialize_flags(decoded)
+		end
+	end
+end
+
+load_config()
+
+task.spawn(function()
+	while task.wait(10) do
+		save_config()
+	end
+end)
+game:BindToClose(save_config)
+-- ==========================================
 
 -- > ( global cheat functions )
 
@@ -36198,3 +36260,28 @@ do
 		menu["new_notification"]("autoloaded config " .. autoload, 1)
 	end
 end
+-- ==========================================
+-- AUTO RE-EXECUTE ON SERVER HOP
+-- ==========================================
+local TeleportService = game:GetService("TeleportService")
+local Players = game:GetService("Players")
+local script_url = "https://raw.githubusercontent.com/barbergaming/Scripts/refs/heads/main/hypershot_full.lua"
+
+local function queueScript()
+    if queue_on_teleport then
+        queue_on_teleport('loadstring(game:HttpGet("' .. script_url .. '"))()')
+    elseif syn and syn.queue_on_teleport then
+        syn.queue_on_teleport('loadstring(game:HttpGet("' .. script_url .. '"))()')
+    elseif fluxus and fluxus.queue_on_teleport then
+        fluxus.queue_on_teleport('loadstring(game:HttpGet("' .. script_url .. '"))()')
+    end
+end
+
+Players.LocalPlayer.OnTeleport:Connect(function(State)
+    if State == Enum.TeleportState.Started then
+        if save_config then
+            save_config()
+        end
+        queueScript()
+    end
+end)
